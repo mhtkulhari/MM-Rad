@@ -2489,7 +2489,7 @@ def make_combined_external_plots(
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Generate BMVC-style A_Patch and combined BSPC graphs for one random seed."
+            "Generate BMVC-style A_Patch and combined CMIG graphs for one random seed."
         )
     )
     parser.add_argument("--input", default=str(DEFAULT_INPUT), help="Run output folder or code folder.")

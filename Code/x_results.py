@@ -265,7 +265,7 @@ def write_results(internal: pd.DataFrame, external: pd.DataFrame, out_dir: Path)
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Create paper-style BSPC internal/external result workbooks.")
+    parser = argparse.ArgumentParser(description="Create paper-style CMIG internal/external result workbooks.")
     parser.add_argument("--seed", type=int, default=RANDOM_STATE, help="Internal result seed folder to summarize.")
     parser.add_argument("--all-seeds", action="store_true", help="Generate results for all seeds in RANDOM_SEEDS.")
     parser.add_argument(

@@ -63,10 +63,10 @@ Original dataset references:
 | Key | Name | Method |
 |-----|------|--------|
 | `A` | `A_Patch` | Multi-scale localized patch descriptors |
-| `B` | `B_Organ` | Whole-organ handcrafted radiomic and topological features retained after inter-segmentation ICC filtering |
+| `B` | `B_Organ` | Whole-organ handcrafted radiomic retained after ICC filtering |
 | `B0` | `B_Organ_same` | Patch-style raw-image features calculated over the whole-organ ROI |
 | `C` | `C_Early` | A and B feature columns merged by `case_id` before machine learning |
-| `D` | `D_Late` | Rank-normalized final A and B scores combined as `alpha * A + (1 - alpha) * B`; `alpha = 0.5` is configured in `all_config.py` |
+| `D` | `D_Late` | 	Equal-weight fusion of rank-normalized final A and B prediction scores |
 
 The configured feature files are:
 
@@ -155,7 +155,7 @@ CuPy is optional. `c_organ.py` falls back to NumPy when CuPy is unavailable.
 
 Replace `<PYTHON>` with Python executable from configured environment. i.e `/home/mht/miniconda3/envs/mht/bin/python`
 
-Run commands from `<PROJECT_ROOT>` i.e. cd "/home/mht/17MHT/BSPC"
+Run commands from `<PROJECT_ROOT>` i.e. cd "/home/mht/17MHT/CMIG"
 
 Supported arguments:
 

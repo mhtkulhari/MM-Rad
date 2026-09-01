@@ -26,7 +26,7 @@ def enable_timestamped_output() -> None:
 
 enable_timestamped_output()
 
-REPO_ROOT = Path("/home/mht/17MHT/BSPC")
+REPO_ROOT = Path("/home/mht/17MHT/CMIG")
 INPUT_ROOT = REPO_ROOT / "Input"
 OUTPUT_ROOT = REPO_ROOT / "Output"
 
@@ -328,7 +328,7 @@ MAXPOOL_PATIENCE = 20
 MAXPOOL_ENSEMBLE_MEMBERS = 5
 
 def external_detection_dir() -> Path:
-    return Path(tempfile.gettempdir()) / "bspc_external_detection_by_helper"
+    return Path(tempfile.gettempdir()) / "cmig_external_detection_by_helper"
 
 PATCH_SCALES = [
     {"name": "s1", "size_mm_zyx": (3.0, 3.5, 3.5), "stride_mm_zyx": (3.0, 1.0, 1.0)},
