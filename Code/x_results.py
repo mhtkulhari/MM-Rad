@@ -1,3 +1,5 @@
+# nohup /home/mht/miniconda3/envs/mht/bin/python -u "Code/x_results.py" > "logs/Code_$(date +%Y%m%d_%H%M%S)_x_results.log" 2>&1 &
+
 from __future__ import annotations
 
 import argparse
@@ -275,7 +277,7 @@ def parse_args() -> argparse.Namespace:
         "--out-dir",
         type=Path,
         default=None,
-        help="Output directory. Defaults to OUTPUT_ROOT/results/seed{seed}.",
+        help="Output directory. Defaults to OUTPUT_ROOT/x_results/seed{seed}.",
     )
     return parser.parse_args()
 
@@ -294,7 +296,7 @@ def main() -> None:
         if args.out_dir is not None and args.all_seeds:
             out_dir = args.out_dir / f"seed{seed}"
         else:
-            out_dir = args.out_dir or (OUTPUT_ROOT / "results" / f"seed{seed}")
+            out_dir = args.out_dir or (OUTPUT_ROOT / "x_results" / f"seed{seed}")
         internal = build_internal(seed)
         external = build_external(external_seeds)
         internal_path, external_path = write_results(internal, external, out_dir)

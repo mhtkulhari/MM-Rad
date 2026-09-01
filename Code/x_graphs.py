@@ -1,4 +1,5 @@
-#!/usr/bin/env python3
+# nohup /home/mht/miniconda3/envs/mht/bin/python -u "Code/x_graphs.py" > "logs/Code_$(date +%Y%m%d_%H%M%S)_x_graphs.log" 2>&1 &
+
 from __future__ import annotations
 
 import argparse
@@ -38,7 +39,7 @@ from all_config import RANDOM_SEEDS, RANDOM_STATE
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_INPUT = REPO_ROOT / "Output"
-DEFAULT_OUTPUT = DEFAULT_INPUT / "graphs"
+DEFAULT_OUTPUT = DEFAULT_INPUT / "x_graphs"
 DEFAULT_SEED = RANDOM_STATE
 
 EXPERIMENTS = ("A_Patch", "B_Organ", "C_Early", "D_Late")
@@ -111,6 +112,19 @@ external_bar_width = 0.34
 combined_axis_label_fontsize = 10
 combined_tick_label_fontsize = 9
 combined_legend_fontsize = 8
+combined_box_axis_label_fontsize = combined_axis_label_fontsize + 2
+combined_box_tick_label_fontsize = combined_tick_label_fontsize
+combined_box_panel_label_fontsize = 12
+combined_box_panel_vertical_gap_inches = 0.05
+sota_x_axis_label_extra_gap_inches = 0.075
+sota_y_axis_label_extra_gap_inches = 0.05
+sota_save_pad_inches = 0.05
+sota_axis_label_fontsize = 11
+sota_tick_label_fontsize = 10
+sota_nnunet_tick_shift_points = -1.0
+sota_nndetection_tick_shift_points = -5.0
+sota_umamba_tick_shift_points = 6.0
+sota_ours_tick_shift_points = 1.0
 
 
 @dataclass
@@ -385,7 +399,35 @@ def panel_label_for(out_path: Path, idx: int) -> str:
 def panel_label_fontsize(out_path: Path) -> float:
     if out_path.stem.startswith(("stack_roc_pr_combined", "external_roc_pr_combined")):
         return 8.5
+    if out_path.stem.startswith(("internal_box", "external_box")):
+        return combined_box_panel_label_fontsize
     return 10.0
+
+
+def panel_label_extra_vertical_gap_frac(fig: plt.Figure, out_path: Path) -> float:
+    if out_path.stem.startswith(("internal_box", "external_box")):
+        return combined_box_panel_vertical_gap_inches / max(fig.get_figheight(), 1e-6)
+    return 0.0
+
+
+def apply_sota_tick_label_shifts(fig: plt.Figure, out_path: Path) -> None:
+    if out_path.name != "sota_stability.png":
+        return
+    shifts = {
+        "nnU-Net": sota_nnunet_tick_shift_points,
+        "nnDetection": sota_nndetection_tick_shift_points,
+        "UMamba-ProSSL": sota_umamba_tick_shift_points,
+        "Ours": sota_ours_tick_shift_points,
+    }
+    for ax in plot_axes(fig):
+        for label in ax.get_xticklabels():
+            shift_points = shifts.get(label.get_text())
+            if shift_points is None:
+                continue
+            label.set_transform(
+                label.get_transform()
+                + ScaledTranslation(shift_points / 72.0, 0.0, fig.dpi_scale_trans)
+            )
 
 
 def wrap_caption(fig: plt.Figure, caption: str, width_frac: float = 1.0) -> str:
@@ -438,12 +480,16 @@ def axis_legend(
         frame.set_linewidth(0.5)
 
 
-def apply_combined_axis_typography(ax: plt.Axes) -> None:
-    ax.xaxis.label.set_fontsize(combined_axis_label_fontsize)
-    ax.yaxis.label.set_fontsize(combined_axis_label_fontsize)
+def apply_combined_axis_typography(
+    ax: plt.Axes,
+    axis_label_fontsize: float = combined_axis_label_fontsize,
+    tick_label_fontsize: float = combined_tick_label_fontsize,
+) -> None:
+    ax.xaxis.label.set_fontsize(axis_label_fontsize)
+    ax.yaxis.label.set_fontsize(axis_label_fontsize)
     ax.tick_params(
         axis="both",
-        labelsize=combined_tick_label_fontsize,
+        labelsize=tick_label_fontsize,
     )
 
 
@@ -542,6 +588,7 @@ def decorate_figure(fig: plt.Figure, out_path: Path) -> None:
     caption = wrap_caption(fig, raw_caption) if raw_caption else ""
     caption_lines = caption.count("\n") + 1 if caption else 0
     panel_fontsize = panel_label_fontsize(out_path)
+    panel_extra_vgap = panel_label_extra_vertical_gap_frac(fig, out_path)
 
     vgap = width_ver_frac(fig)
     hgap = width_hor_frac(fig)
@@ -558,7 +605,7 @@ def decorate_figure(fig: plt.Figure, out_path: Path) -> None:
     panel_y = None
     if show_panels:
         panel_y = cursor
-        cursor += text_height_frac(fig, fontsize=panel_fontsize, lines=1, linespacing=1.0) + vgap
+        cursor += text_height_frac(fig, fontsize=panel_fontsize, lines=1, linespacing=1.0) + vgap + panel_extra_vgap
 
     bottom = min(cursor, 0.42)
     top = 1.0 - vgap
@@ -583,7 +630,11 @@ def decorate_figure(fig: plt.Figure, out_path: Path) -> None:
             cursor += text_height_frac(fig, fontsize=10, lines=caption_lines, linespacing=1.15) + vgap
             if show_panels:
                 panel_y = cursor
-                cursor += text_height_frac(fig, fontsize=panel_fontsize, lines=1, linespacing=1.0) + vgap
+                cursor += (
+                    text_height_frac(fig, fontsize=panel_fontsize, lines=1, linespacing=1.0)
+                    + vgap
+                    + panel_extra_vgap
+                )
             bottom = min(cursor, 0.42)
             try:
                 fig.tight_layout(rect=[hgap, bottom, 1.0 - hgap, top], pad=0.08, h_pad=0.20, w_pad=0.20)
@@ -609,11 +660,15 @@ def decorate_figure(fig: plt.Figure, out_path: Path) -> None:
     if caption and caption_y is not None:
         fig.text(0.5, caption_y, caption, ha="center", va="bottom", fontsize=10, linespacing=1.15)
 
+    # Apply manual label nudges after all tight-layout passes so they survive saving.
+    apply_sota_tick_label_shifts(fig, out_path)
+
 
 def save_fig(fig: plt.Figure, out_path: Path, dpi: int) -> Path:
     safe_mkdir(out_path.parent)
     decorate_figure(fig, out_path)
-    fig.savefig(out_path, dpi=dpi, bbox_inches="tight", pad_inches=save_pad_inches, facecolor="white")
+    output_pad_inches = sota_save_pad_inches if out_path.name == "sota_stability.png" else save_pad_inches
+    fig.savefig(out_path, dpi=dpi, bbox_inches="tight", pad_inches=output_pad_inches, facecolor="white")
     plt.close(fig)
     return out_path
 
@@ -917,10 +972,10 @@ def make_sota_stability_plot(out_dir: Path, dpi: int) -> List[Path]:
     folds = np.array([1, 2, 3, 4], dtype=int)
     x_positions = 1.0 + 0.5 * (folds - 1)
     rows = [
-        ("UNet", [0.8104, 0.7030, 0.8350, 0.8916], "0.810 ± 0.079"),
-        ("nnUNet", [0.8250, 0.7387, 0.8794, 0.7649], "0.802 ± 0.063"),
+        ("U-Net", [0.8104, 0.7030, 0.8350, 0.8916], "0.810 ± 0.079"),
+        ("nnU-Net", [0.8250, 0.7387, 0.8794, 0.7649], "0.802 ± 0.063"),
         ("nnDetection", [0.8669, 0.7338, 0.8866, 0.8206], "0.827 ± 0.068"),
-        ("UMamba ProSSL", [0.8739, 0.7916, 0.9277, 0.8628], "0.864 ± 0.056"),
+        ("UMamba-ProSSL", [0.8739, 0.7916, 0.9277, 0.8628], "0.864 ± 0.056"),
         ("Ours", [0.8704, 0.7897, 0.8738, 0.8580], "0.848 ± 0.039"),
     ]
 
@@ -973,7 +1028,76 @@ def make_sota_stability_plot(out_dir: Path, dpi: int) -> List[Path]:
         frame.set_edgecolor("#e6e6e6")
         frame.set_linewidth(0.5)
     fig.tight_layout()
-    return [save_fig(fig, out_dir / "sota_stability.png", dpi)]
+    paths = [save_fig(fig, out_dir / "0_sota_stability.png", dpi)]
+
+    # Model-wise mean and full range across all four outer folds.
+    fig, ax = plt.subplots(figsize=(5.7535, 2.90))
+    model_positions = np.arange(1, len(rows) + 1, dtype=float)
+    fold_values = [np.asarray(aucs, dtype=float) for _, aucs, _ in rows]
+    for idx, values in enumerate(fold_values):
+        mean = float(np.mean(values))
+        minimum = float(np.min(values))
+        maximum = float(np.max(values))
+        color = PAPER_COLORS[idx % len(PAPER_COLORS)]
+        ax.errorbar(
+            model_positions[idx],
+            mean,
+            yerr=np.asarray([[mean - minimum], [maximum - mean]]),
+            fmt="none",
+            ecolor=color,
+            elinewidth=1.4,
+            capsize=7,
+            capthick=1.4,
+            zorder=2,
+        )
+        ax.vlines(
+            model_positions[idx],
+            minimum,
+            maximum,
+            color=color,
+            linewidth=8.0,
+            alpha=0.34,
+            zorder=3,
+        )
+        ax.scatter(
+            model_positions[idx],
+            mean,
+            marker="D",
+            s=54,
+            facecolor=color,
+            edgecolor="white",
+            linewidth=0.7,
+            zorder=4,
+        )
+
+    for guide in yticks:
+        ax.axhline(guide, color="#778899", linestyle="--", linewidth=0.9, alpha=0.62, zorder=1)
+
+    ax.set_xlabel(
+        "Model",
+        fontsize=sota_axis_label_fontsize,
+        labelpad=float(plt.rcParams.get("axes.labelpad", 4.0)) + sota_x_axis_label_extra_gap_inches * 72.0,
+    )
+    ax.set_ylabel(
+        "AUC",
+        fontsize=sota_axis_label_fontsize,
+        labelpad=float(plt.rcParams.get("axes.labelpad", 4.0)) + sota_y_axis_label_extra_gap_inches * 72.0,
+    )
+    ax.set_xlim(0.55, len(rows) + 0.45)
+    ax.set_ylim(0.69, 0.96)
+    ax.set_xticks(model_positions)
+    ax.set_xticklabels([method for method, _, _ in rows])
+    ax.set_yticks(yticks)
+    ax.tick_params(axis="both", labelsize=sota_tick_label_fontsize)
+    ax.tick_params(axis="y", labelleft=True)
+    for label in ax.get_xticklabels():
+        label.set_fontfamily("DejaVu Serif")
+        label.set_fontstyle("normal")
+        label.set_fontweight("normal")
+
+    fig.tight_layout()
+    paths.append(save_fig(fig, out_dir / "sota_stability.png", dpi))
+    return paths
 
 
 def annotate_confusion(
@@ -2059,12 +2183,11 @@ def make_external_plots(book: Path, out_dir: Path, dpi: int) -> List[Path]:
     return paths
 
 
-def process_experiment(ctx: RunContext, experiment_name: str, experiment_dir: Path) -> Tuple[List[Path], List[str]]:
+def process_experiment(ctx: RunContext, experiment_name: str, experiment_dir: Path) -> List[Path]:
     out_dir = ctx.output_root / experiment_name
     safe_mkdir(out_dir)
     book = stacking_book_for(experiment_dir)
     made: List[Path] = []
-    notes: List[str] = []
 
     makers = [
         make_metric_stability_plot,
@@ -2078,20 +2201,20 @@ def process_experiment(ctx: RunContext, experiment_name: str, experiment_dir: Pa
         try:
             made.extend(maker(book, out_dir, ctx.dpi, experiment_name, experiment_dir))
         except Exception as exc:
-            notes.append(f"{experiment_name}: skipped {maker.__name__}: {exc}")
+            print(f"{experiment_name}: skipped {maker.__name__}: {exc}", file=sys.stderr)
 
     try:
         made.extend(make_selected_feature_rank_plots(experiment_dir, out_dir, ctx.dpi, ctx.top_n))
     except Exception as exc:
-        notes.append(f"{experiment_name}: skipped selected feature rank plots: {exc}")
+        print(f"{experiment_name}: skipped selected feature rank plots: {exc}", file=sys.stderr)
 
     if not ctx.skip_heavy:
         try:
             made.extend(make_univariate_feature_effect_plots(ctx.run_root, experiment_name, out_dir, ctx.dpi, ctx.top_n))
         except Exception as exc:
-            notes.append(f"{experiment_name}: skipped feature effect plots: {exc}")
+            print(f"{experiment_name}: skipped feature effect plots: {exc}", file=sys.stderr)
 
-    return made, notes
+    return made
 
 
 def combined_prediction_frames(experiment_dirs: Dict[str, Path], variant: str) -> Dict[str, pd.DataFrame]:
@@ -2252,8 +2375,11 @@ def save_combined_score_distribution_plot(
         ax.set_yticks(np.arange(0.0, 1.01, 0.2))
         ax.tick_params(axis="x", labelrotation=0)
         ax.tick_params(axis="y", labelleft=True)
-        apply_combined_axis_typography(ax)
-
+        apply_combined_axis_typography(
+            ax,
+            axis_label_fontsize=combined_box_axis_label_fontsize,
+            tick_label_fontsize=combined_box_tick_label_fontsize,
+        )
         handles, labels = collect_legend_items([ax])
         label_order = [class_labels[1], class_labels[0]]
         handle_map = {label: handle for handle, label in zip(handles, labels)}
@@ -2282,11 +2408,10 @@ def save_combined_score_distribution_plot(
     )
 
 
-def make_combined_internal_plots(ctx: RunContext, experiment_dirs: Dict[str, Path]) -> Tuple[List[Path], List[str]]:
+def make_combined_internal_plots(ctx: RunContext, experiment_dirs: Dict[str, Path]) -> List[Path]:
     out_dir = ctx.output_root / "Combined ABCD"
     safe_mkdir(out_dir)
     made: List[Path] = []
-    notes: List[str] = []
     for variant in ("pooled", "best"):
         try:
             frames = combined_prediction_frames(experiment_dirs, variant)
@@ -2297,8 +2422,11 @@ def make_combined_internal_plots(ctx: RunContext, experiment_dirs: Dict[str, Pat
                 if path is not None:
                     made.append(path)
         except Exception as exc:
-            notes.append(f"combined_all_experiments: skipped {variant} combined internal plots: {exc}")
-    return made, notes
+            print(
+                f"combined_all_experiments: skipped {variant} combined internal plots: {exc}",
+                file=sys.stderr,
+            )
+    return made
 
 
 def combined_external_prediction_frames(
@@ -2333,13 +2461,12 @@ def combined_external_prediction_frames(
 def make_combined_external_plots(
     ctx: RunContext,
     experiment_dirs: Dict[str, Path],
-) -> Tuple[List[Path], List[str]]:
+) -> List[Path]:
     if ctx.no_external:
-        return [], []
+        return []
     out_dir = ctx.output_root / "Combined ABCD"
     safe_mkdir(out_dir)
     made: List[Path] = []
-    notes: List[str] = []
     try:
         frames = combined_external_prediction_frames(ctx, experiment_dirs)
         for path in (
@@ -2355,8 +2482,8 @@ def make_combined_external_plots(
             if path is not None:
                 made.append(path)
     except Exception as exc:
-        notes.append(f"combined_all_experiments: skipped combined external plots: {exc}")
-    return made, notes
+        print(f"combined_all_experiments: skipped combined external plots: {exc}", file=sys.stderr)
+    return made
 
 
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
@@ -2411,7 +2538,6 @@ def _run(args: argparse.Namespace, seed: int) -> int:
         seed=seed,
     )
 
-    all_notes: List[str] = []
     print(f"Input: {run_root}")
     print(f"Output: {output_root}")
     print(f"Experiments: {', '.join(experiment_dirs)}")
@@ -2421,30 +2547,23 @@ def _run(args: argparse.Namespace, seed: int) -> int:
         if made:
             print(f"sota_stability: wrote {len(made)} graph(s)")
     except Exception as exc:
-        all_notes.append(f"sota_stability: skipped: {exc}")
+        print(f"sota_stability: skipped: {exc}", file=sys.stderr)
 
     patch_dir = experiment_dirs.get("A_Patch")
     if patch_dir is not None:
         experiment_name = "A_Patch"
         experiment_dir = patch_dir
-        made, notes = process_experiment(ctx, experiment_name, experiment_dir)
-        all_notes.extend(notes)
+        made = process_experiment(ctx, experiment_name, experiment_dir)
         print(f"{experiment_name}: wrote {len(made)} graph(s)")
 
-    made, notes = make_combined_internal_plots(ctx, experiment_dirs)
-    all_notes.extend(notes)
+    made = make_combined_internal_plots(ctx, experiment_dirs)
     if made:
         print(f"combined_all_experiments: wrote {len(made)} graph(s)")
 
-    made, notes = make_combined_external_plots(ctx, experiment_dirs)
-    all_notes.extend(notes)
+    made = make_combined_external_plots(ctx, experiment_dirs)
     if made:
         print(f"combined_all_experiments external: wrote {len(made)} graph(s)")
 
-    if all_notes:
-        notes_path = output_root / "notes.txt"
-        notes_path.write_text("\n".join(all_notes) + "\n", encoding="utf-8")
-        print(f"Notes: {notes_path}")
     return 0
 
 

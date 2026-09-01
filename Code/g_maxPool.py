@@ -65,12 +65,19 @@ def _seeded_indices(case_id: str, scale_idx: np.ndarray, cap: int) -> np.ndarray
 
 
 class DetectionStore:
-    def __init__(self, root: Path, labels_path: Path, bag_cap: int = cfg.MAXPOOL_BAG_CAP):
+    def __init__(
+        self,
+        root: Path,
+        labels_path: Path,
+        bag_cap: int = cfg.MAXPOOL_BAG_CAP,
+        feature_sets: tuple[str, ...] | list[str] | None = None,
+    ):
         self.root = Path(root)
         self.labels = _labels(labels_path)
         self.bag_cap = int(bag_cap)
+        self.feature_sets = tuple(feature_sets or cfg.MAXPOOL_FEATURE_SETS)
         available_sets = []
-        for feature_set in cfg.MAXPOOL_FEATURE_SETS:
+        for feature_set in self.feature_sets:
             folder = self.root / feature_set
             available_sets.append({p.stem for p in folder.glob("*.npz")} if folder.exists() else set())
         self.available = set.intersection(*available_sets) if available_sets else set()
@@ -88,7 +95,7 @@ class DetectionStore:
             return self._bags[case_id]
         per_stream = []
         centers = shape = scale_idx = None
-        for feature_set in cfg.MAXPOOL_FEATURE_SETS:
+        for feature_set in self.feature_sets:
             with np.load(self.root / feature_set / f"{case_id}.npz") as data:
                 scale_full = data["scale_idx"].astype(np.int64)
                 idx = _seeded_indices(case_id, scale_full, self.bag_cap)
@@ -178,9 +185,17 @@ def predict(model: MaxPoolMIL, items, device: str) -> np.ndarray:
     ])
 
 
-def train_model(train_items, val_items, device: str, seed: int, epochs: int = cfg.MAXPOOL_EPOCHS):
+def train_model(
+    train_items,
+    val_items,
+    device: str,
+    seed: int,
+    epochs: int = cfg.MAXPOOL_EPOCHS,
+    in_dim: int | None = None,
+):
     torch.manual_seed(seed)
-    model = MaxPoolMIL().to(device)
+    inferred_dim = int(train_items[0][0].shape[1]) if in_dim is None else int(in_dim)
+    model = MaxPoolMIL(in_dim=inferred_dim).to(device)
     labels = np.asarray([y for _, y in train_items])
     weight = float((labels == 0).sum() / max(1, int((labels == 1).sum())))
     loss_fn = nn.BCEWithLogitsLoss(pos_weight=torch.tensor([weight], device=device))
@@ -243,16 +258,30 @@ def internal_ready(seed: int) -> bool:
     return set(range(1, 5)).issubset(got)
 
 
-def run_internal(seed: int, epochs: int = cfg.MAXPOOL_EPOCHS, force: bool = False) -> Path:
-    out_path = internal_result_path(seed)
-    if not force and internal_ready(seed):
+def run_internal(
+    seed: int,
+    epochs: int = cfg.MAXPOOL_EPOCHS,
+    force: bool = False,
+    feature_sets: tuple[str, ...] | list[str] | None = None,
+    detection_root: Path | None = None,
+    out_path: Path | None = None,
+) -> Path:
+    selected_sets = tuple(feature_sets or cfg.MAXPOOL_FEATURE_SETS)
+    input_name = "+".join(selected_sets)
+    custom_run = feature_sets is not None or detection_root is not None or out_path is not None
+    out_path = Path(out_path) if out_path is not None else internal_result_path(seed)
+    if not force and not custom_run and internal_ready(seed):
         print(f"[MAXPOOL] internal zone result exists: {out_path}")
         return out_path
     device = "cuda" if torch.cuda.is_available() else "cpu"
     split = _split_payload(seed)
     fold_rows, pred_rows = [], []
     started = time.time()
-    store = DetectionStore(cfg.PATCH_DETECTION_DIR, cfg.DATASET_XLSX)
+    store = DetectionStore(
+        detection_root or cfg.PATCH_DETECTION_DIR,
+        cfg.DATASET_XLSX,
+        feature_sets=selected_sets,
+    )
     for outer in split["outer_splits"]:
         fold = int(outer["outer_fold"])
         test_ids = store.cases(outer["test_case_ids"])
@@ -267,6 +296,7 @@ def run_internal(seed: int, epochs: int = cfg.MAXPOOL_EPOCHS, force: bool = Fals
                 _items(store, train_ids, standardizer),
                 _items(store, val_ids, standardizer),
                 device, seed * 100 + int(inner["inner_fold"]), epochs,
+                in_dim=store.bag(train_ids[0]).shape[1],
             )
             member_scores.append(predict(model, _items(store, test_ids, standardizer), device))
         if not member_scores:
@@ -274,10 +304,10 @@ def run_internal(seed: int, epochs: int = cfg.MAXPOOL_EPOCHS, force: bool = Fals
         score = np.mean(member_scores, axis=0)
         truth = np.asarray([store.label(c) for c in test_ids])
         pred = (score >= ZONE_THRESHOLD).astype(int)
-        fold_rows.append({"task": "zone", "head": "maxpool", "input_streams": MAXPOOL_INPUT_NAME,
+        fold_rows.append({"task": "zone", "head": "maxpool", "input_streams": input_name,
                           "outer_fold": fold, "n": len(test_ids),
                           **compute_metrics(truth, score, pred)})
-        pred_rows.extend({"task": "zone", "head": "maxpool", "input_streams": MAXPOOL_INPUT_NAME,
+        pred_rows.extend({"task": "zone", "head": "maxpool", "input_streams": input_name,
                           "outer_fold": fold, cfg.ID_COL: c, "y_true": int(y),
                           "y_score": float(s), "y_pred": int(p)}
                          for c, y, s, p in zip(test_ids, truth, score, pred))
@@ -292,7 +322,7 @@ def run_internal(seed: int, epochs: int = cfg.MAXPOOL_EPOCHS, force: bool = Fals
     mean_outer = pd.DataFrame([{
         "task": "zone",
         "head": "maxpool",
-        "input_streams": MAXPOOL_INPUT_NAME,
+        "input_streams": input_name,
         "n_outer_folds": len(folds),
         **{f"{c}_mean": float(folds[c].mean()) for c in pooled_metrics},
         **{f"{c}_std": float(folds[c].std(ddof=0)) for c in pooled_metrics},
@@ -300,7 +330,7 @@ def run_internal(seed: int, epochs: int = cfg.MAXPOOL_EPOCHS, force: bool = Fals
     pooled = pd.DataFrame([{
         "task": "zone",
         "head": "maxpool",
-        "input_streams": MAXPOOL_INPUT_NAME,
+        "input_streams": input_name,
         "n": int(len(preds)),
         **pooled_metrics,
     }])
