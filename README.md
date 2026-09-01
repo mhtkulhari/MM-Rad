@@ -1,4 +1,4 @@
-# Localized Patch Radiomics for Clinically Significant Prostate Cancer and Zone Classification on Biparametric MRI
+# MM-Rad: Lightweight Micro-to-Macro Patch Radiomics for Joint Zonal Anatomy Classification and Patient-Level csPCa Detection in Biparametric Prostate MRI
 
 A reproducible machine-learning pipeline for detecting **clinically significant prostate cancer (csPCa)** and classifying its **anatomical zone** (peripheral vs. transition) from **biparametric prostate MRI** (T2-weighted and apparent-diffusion-coefficient maps). Its central method is **localized patch radiomics** — dense, multi-scale patch descriptors extracted across the gland — which we benchmark against whole-organ handcrafted radiomics and their early- and late-fusion combinations under a single, leakage-controlled nested cross-validation protocol, with final validation on an independent external cohort.
 
@@ -117,6 +117,7 @@ i_test  -> external A/B/B0/C predictions -> external D score fusion
 | `z_main.py` | End-to-end orchestration, dependency checks, and caching |
 | `x_results.py` | Internal and external results workbook generation |
 | `x_graphs.py` | Internal and external results graph generation |
+| `x_ablation.py` | Single-stream T2W/ADC/concat/diff/Hadamard/fusion ablation using the current csPCa and zone heads |
 
 ---
 
@@ -193,6 +194,7 @@ nohup <PYTHON> -u "Code/i_test.py" > "logs/Code_$(date +%Y%m%d_%H%M%S)_i_test.lo
 
 nohup <PYTHON> -u "Code/x_results.py" > "logs/Code_$(date +%Y%m%d_%H%M%S)_x_results.log" 2>&1 &
 nohup <PYTHON> -u "Code/x_graphs.py" > "logs/Code_$(date +%Y%m%d_%H%M%S)_x_graphs.log" 2>&1 &
+nohup <PYTHON> -u "Code/x_ablation.py" > "logs/Code_$(date +%Y%m%d_%H%M%S)_x_ablation.log" 2>&1 &
 ```
 
 ---
@@ -241,16 +243,31 @@ Output/
 │   └── 04_external_testing/
 │       ├── 01_summary_features/
 │       └── 02_results/ext_results_seed{N}.xlsx
-└── D_Late/
-    ├── 01_results/random_seed{N}/final_stacking.xlsx
-    └── 02_external_testing/02_results/ext_results_seed{N}.xlsx
+├── D_Late/
+│   ├── 01_results/random_seed{N}/final_stacking.xlsx
+│   └── 02_external_testing/02_results/ext_results_seed{N}.xlsx
+├── x_results/seed{N}/
+│   ├── internal.xlsx
+│   └── external.xlsx
+├── x_graphs/seed{N}/
+│   └── ... generated PNG figures
+└── x_ablation/
+    ├── cache/
+    │   ├── 02_models_helper/
+    │   ├── 04_detection_by_helper/{t2w,adc,diff,hada}/
+    │   ├── 05_summary_features/
+    │   └── 06_results/random_seed42/
+    ├── {t2w,adc,concat,diff,hada,fusion(dh)}/
+    │   ├── final_stacking.xlsx
+    │   └── maxpool_zone.xlsx
+    └── feature_workbooks.xlsx
 ```
 
 ---
 
 ## Status
 
-The associated manuscript — *"Localized Patch Radiomics for Clinically Significant Prostate Cancer and Zone Classification on Biparametric MRI"* — is currently submitted to *Biomedical Signal Processing and Control* (BSPC). A citation will be added here once the paper is published.
+The associated manuscript — *"MM-Rad: Lightweight Micro-to-Macro Patch Radiomics for Joint Zonal Anatomy Classification and Patient-Level csPCa Detection in Biparametric Prostate MRI"* — is currently submitted to *Computerized Medical Imaging and Graphics (CMIG)*. A citation will be added here once the paper is published.
 
 ---
 
