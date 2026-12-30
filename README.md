@@ -267,7 +267,7 @@ Output/
 
 ## Status
 
-The associated manuscript — *"MM-Rad: Lightweight Micro-to-Macro Patch Radiomics for Joint Zonal Anatomy Classification and Patient-Level csPCa Detection in Biparametric Prostate MRI"* — is currently submitted to *Computerized Medical Imaging and Graphics (CMIG)*. A citation will be added here once the paper is published.
+The associated manuscript — *"MM-Rad: Lightweight Micro-to-Macro Patch Radiomics for Joint Zonal Anatomy Classification and Patient-Level csPCa Detection in Biparametric Prostate MRI"* — is currently submitted to *Journal of Medical Imaging (JMI)*. A citation will be added here once the paper is published.
 
 ---
 
